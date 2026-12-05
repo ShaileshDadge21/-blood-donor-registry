@@ -11,6 +11,61 @@ export const BLOOD_GROUPS = [
 
 export type BloodGroup = (typeof BLOOD_GROUPS)[number];
 
+export const URGENCY_LEVELS = ["CRITICAL", "HIGH", "STANDARD"] as const;
+export type UrgencyLevel = (typeof URGENCY_LEVELS)[number];
+
+export const REQUEST_STATUSES = [
+  "OPEN",
+  "PARTIAL",
+  "FULFILLED",
+  "EXPIRED",
+] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+/**
+ * Exact Red Blood Cell (RBC) ABO/Rh recipient compatibility matrix.
+ * Key = patient/recipient blood group; Value = compatible donor blood groups.
+ * Mirrors public.find_eligible_donors in supabase/migrations/001_init.sql.
+ */
+export const COMPATIBLE_DONOR_MAP: Record<BloodGroup, readonly BloodGroup[]> = {
+  "O-": ["O-"],
+  "O+": ["O-", "O+"],
+  "A-": ["O-", "A-"],
+  "A+": ["O-", "O+", "A-", "A+"],
+  "B-": ["O-", "B-"],
+  "B+": ["O-", "O+", "B-", "B+"],
+  "AB-": ["O-", "A-", "B-", "AB-"],
+  "AB+": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
+};
+
+export function isBloodGroup(value: unknown): value is BloodGroup {
+  return (
+    typeof value === "string" &&
+    (BLOOD_GROUPS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Returns all donor blood groups that can safely donate RBCs to a patient
+ * with the specified blood group.
+ */
+export function getCompatibleDonorGroups(
+  neededBloodGroup: BloodGroup
+): readonly BloodGroup[] {
+  return COMPATIBLE_DONOR_MAP[neededBloodGroup];
+}
+
+/**
+ * Returns true if a donor with `donorGroup` can safely donate RBCs to a
+ * patient with `recipientGroup`.
+ */
+export function canDonateTo(
+  donorGroup: BloodGroup,
+  recipientGroup: BloodGroup
+): boolean {
+  return COMPATIBLE_DONOR_MAP[recipientGroup].includes(donorGroup);
+}
+
 export const DONATION_COOLDOWN_DAYS = 90;
 
 const MS_PER_DAY = 86_400_000;

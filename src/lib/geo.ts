@@ -15,6 +15,31 @@ function isValidLatLng(lat: number, lng: number): boolean {
 }
 
 /**
+ * Computes great-circle distance in kilometers between two WGS84 coordinates.
+ */
+export function calculateDistanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const earthRadiusKm = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(earthRadiusKm * c * 100) / 100;
+}
+
+/**
  * Parses a PostGIS GEOGRAPHY(POINT, 4326) value returned by Supabase/PostgREST
  * (EWKB hex string, GeoJSON object, or WKT POINT string) into { lat, lng }.
  */

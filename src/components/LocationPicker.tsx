@@ -26,3 +26,5 @@ const DynamicLocationPickerMap = dynamic(
 export function LocationPicker(props: LocationPickerMapProps) {
   return <DynamicLocationPickerMap {...props} />;
 }
+
+export { LocationPicker as LocationPickerDynamic };
