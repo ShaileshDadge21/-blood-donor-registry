@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -44,7 +44,6 @@ function sanitizeNextPath(rawNext: string | null): string {
 
 export function AuthForm({ mode }: AuthFormProps) {
   const isSignup = mode === "signup";
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [email, setEmail] = useState("");
@@ -106,8 +105,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         }
 
         if (data.session) {
-          router.push("/register-donor");
-          router.refresh();
+          window.location.assign("/register-donor");
           return;
         }
 
@@ -130,8 +128,7 @@ export function AuthForm({ mode }: AuthFormProps) {
       }
 
       const nextDestination = sanitizeNextPath(searchParams.get("next"));
-      router.push(nextDestination);
-      router.refresh();
+      window.location.assign(nextDestination);
     } catch {
       setFormError("Unable to reach authentication service. Please try again.");
       setIsSubmitting(false);
