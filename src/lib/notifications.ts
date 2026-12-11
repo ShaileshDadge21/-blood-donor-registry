@@ -1,5 +1,6 @@
 import { Resend } from "resend";
-import webpush, { type PushSubscription } from "web-push";
+import * as webpush from "web-push";
+import type { PushSubscription } from "web-push";
 
 export interface MatchedDonorRecord {
   donor_id: string;
@@ -180,7 +181,7 @@ export async function dispatchEmergencyAlerts(params: {
   const rawVapidSubject = process.env.VAPID_SUBJECT?.trim() || "";
   const vapidSubject =
     rawVapidSubject.startsWith("mailto:") ||
-    rawVapidSubject.startsWith("https:")
+      rawVapidSubject.startsWith("https:")
       ? rawVapidSubject
       : rawVapidSubject
         ? `mailto:${rawVapidSubject}`
@@ -308,9 +309,9 @@ export async function dispatchEmergencyAlerts(params: {
             .catch((err: unknown) => {
               const statusCode =
                 typeof err === "object" &&
-                err !== null &&
-                "statusCode" in err &&
-                typeof (err as { statusCode?: unknown }).statusCode === "number"
+                  err !== null &&
+                  "statusCode" in err &&
+                  typeof (err as { statusCode?: unknown }).statusCode === "number"
                   ? (err as { statusCode: number }).statusCode
                   : null;
 

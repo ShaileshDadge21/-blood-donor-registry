@@ -2,21 +2,23 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  Bell,
   CalendarCheck,
   Clock,
   Droplet,
   Edit3,
-  HeartPulse,
   MapPin,
-  Radio,
   ShieldCheck,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { DONATION_COOLDOWN_DAYS, getDonationEligibility } from "@/lib/blood";
 import { AvailabilityToggle } from "@/components/AvailabilityToggle";
 import { LogDonationForm } from "@/components/LogDonationForm";
 import { PushOptIn } from "@/components/PushOptIn";
+import {
+  DonorAlertsList,
+  type DonorAlertItem,
+} from "@/components/DonorAlertsList";
 
 function DashboardSkeleton() {
   return (
@@ -26,9 +28,21 @@ function DashboardSkeleton() {
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-7" />
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-5" />
       </div>
-      <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
     </div>
   );
+}
+
+interface JoinedRequestRecord {
+  id: string;
+  hospital_name: string;
+  city: string;
+  patient_blood_group: string;
+  units_needed: number;
+  units_fulfilled: number;
+  urgency: string;
+  status: string;
+  requester_name: string;
+  contact_phone: string;
 }
 
 async function DashboardContent() {
@@ -59,6 +73,75 @@ async function DashboardContent() {
     .eq("donor_id", user.id)
     .order("donated_at", { ascending: false })
     .limit(5);
+
+  const adminSupabase = createAdminClient();
+  const { data: rawNotifications } = await adminSupabase
+    .from("request_notifications")
+    .select(
+      `
+      request_id,
+      donor_response,
+      distance_km,
+      sent_at,
+      emergency_requests (
+        id,
+        hospital_name,
+        city,
+        patient_blood_group,
+        units_needed,
+        units_fulfilled,
+        urgency,
+        status,
+        requester_name,
+        contact_phone
+      )
+    `
+    )
+    .eq("donor_id", user.id)
+    .order("sent_at", { ascending: false })
+    .limit(20);
+
+  const alertsByRequestId = new Map<string, DonorAlertItem>();
+  for (const row of rawNotifications ?? []) {
+    const reqData = Array.isArray(row.emergency_requests)
+      ? (row.emergency_requests[0] as JoinedRequestRecord | undefined)
+      : (row.emergency_requests as JoinedRequestRecord | null);
+
+    if (!reqData) continue;
+
+    const existing = alertsByRequestId.get(row.request_id);
+    const parsedDistance =
+      typeof row.distance_km === "number"
+        ? row.distance_km
+        : row.distance_km !== null
+          ? Number(row.distance_km)
+          : null;
+
+    if (!existing) {
+      alertsByRequestId.set(row.request_id, {
+        requestId: row.request_id,
+        hospitalName: reqData.hospital_name,
+        city: reqData.city,
+        patientBloodGroup: reqData.patient_blood_group,
+        unitsNeeded: reqData.units_needed,
+        unitsFulfilled: reqData.units_fulfilled,
+        urgency: reqData.urgency,
+        requestStatus: reqData.status,
+        distanceKm: Number.isFinite(parsedDistance) ? parsedDistance : null,
+        donorResponse: row.donor_response,
+        sentAt: row.sent_at,
+        requesterName: reqData.requester_name,
+        contactPhone: reqData.contact_phone,
+      });
+    } else if (
+      existing.donorResponse === "PENDING" &&
+      row.donor_response !== "PENDING"
+    ) {
+      existing.donorResponse = row.donor_response;
+    }
+  }
+
+  const alerts = Array.from(alertsByRequestId.values());
 
   const eligibility = getDonationEligibility(donor.last_donation_date);
   const completedDays = eligibility.isEligible
@@ -126,11 +209,10 @@ async function DashboardContent() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                  eligibility.isEligible
-                    ? "bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200"
-                    : "bg-amber-50 text-amber-600 ring-1 ring-amber-200"
-                }`}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${eligibility.isEligible
+                  ? "bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200"
+                  : "bg-amber-50 text-amber-600 ring-1 ring-amber-200"
+                  }`}
               >
                 <Clock className="h-5 w-5" aria-hidden="true" />
               </div>
@@ -146,11 +228,10 @@ async function DashboardContent() {
             </div>
 
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
-                eligibility.isEligible
-                  ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                  : "bg-amber-50 text-amber-800 ring-amber-200"
-              }`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${eligibility.isEligible
+                ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                : "bg-amber-50 text-amber-800 ring-amber-200"
+                }`}
             >
               <CalendarCheck className="h-3.5 w-3.5" aria-hidden="true" />
               {eligibility.isEligible
@@ -168,9 +249,8 @@ async function DashboardContent() {
             </div>
             <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
               <div
-                className={`h-full rounded-full transition-all ${
-                  eligibility.isEligible ? "bg-emerald-600" : "bg-amber-500"
-                }`}
+                className={`h-full rounded-full transition-all ${eligibility.isEligible ? "bg-emerald-600" : "bg-amber-500"
+                  }`}
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -214,11 +294,10 @@ async function DashboardContent() {
                       {log.donated_at}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        log.verified_by_hospital
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${log.verified_by_hospital
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-600"
+                        }`}
                     >
                       {log.verified_by_hospital
                         ? "Hospital Verified"
@@ -231,53 +310,14 @@ async function DashboardContent() {
           )}
         </section>
 
-        {/* Web Push Opt-In & Nearby Emergency Alerts */}
+        {/* Web Push Opt-In & Live Nearby Emergency Alerts */}
         <div className="space-y-6 lg:col-span-5">
           <PushOptIn initialSubscribed={Boolean(donor.push_subscription)} />
 
-          <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 shadow-2xs">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100">
-                  <HeartPulse className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Nearby Emergency Alerts
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Phase 5 Alert &amp; One-Click Handshake Feed
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                <Radio className="h-3 w-3 text-red-600" aria-hidden="true" />
-                Phase 5
-              </span>
-            </div>
-
-            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-center">
-              <Bell
-                className="mx-auto h-7 w-7 text-slate-400"
-                aria-hidden="true"
-              />
-              <p className="mt-2.5 text-sm font-semibold text-slate-800">
-                Ready for Compatible Hospital Dispatch
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                When an emergency request matches your{" "}
-                <span className="font-semibold text-slate-700">
-                  {donor.blood_group}
-                </span>{" "}
-                blood group within search radius, active alerts and one-click
-                Accept / Decline actions from{" "}
-                <code className="rounded bg-slate-200/60 px-1 py-0.5 font-mono text-[11px]">
-                  request_notifications
-                </code>{" "}
-                will appear here in Phase 5.
-              </p>
-            </div>
-          </section>
+          <DonorAlertsList
+            initialAlerts={alerts}
+            donorBloodGroup={donor.blood_group}
+          />
         </div>
       </div>
     </div>
