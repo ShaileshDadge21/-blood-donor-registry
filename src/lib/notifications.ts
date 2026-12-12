@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import * as webpush from "web-push";
 import type { PushSubscription } from "web-push";
 
@@ -148,7 +148,7 @@ function buildUrgentEmailHtml(params: {
 }
 
 /**
- * Dispatches parallel Web Push and Resend email alerts to matched eligible donors.
+ * Dispatches parallel Web Push and Gmail SMTP email alerts to matched eligible donors.
  * Failures or missing credentials skip gracefully without blocking request creation.
  */
 export async function dispatchEmergencyAlerts(params: {
@@ -164,17 +164,34 @@ export async function dispatchEmergencyAlerts(params: {
     process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
     "http://localhost:3000";
 
-  const resendApiKey = process.env.RESEND_API_KEY?.trim() || "";
-  const resendFrom =
-    process.env.RESEND_FROM_EMAIL?.trim() ||
-    "BloodBridge <onboarding@resend.dev>";
-  const resendClient = resendApiKey ? new Resend(resendApiKey) : null;
+  const gmailUser = process.env.GMAIL_USER?.trim() || "";
+  const gmailAppPassword = (process.env.GMAIL_APP_PASSWORD || "").replace(
+    /\s+/g,
+    ""
+  );
 
-  if (!resendClient) {
+  const emailTransporter =
+    gmailUser && gmailAppPassword
+      ? nodemailer.createTransport({
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        pool: true,
+        maxConnections: 2,
+        auth: {
+          user: gmailUser,
+          pass: gmailAppPassword,
+        },
+      })
+      : null;
+
+  if (!emailTransporter) {
     console.warn(
-      "[notifications] RESEND_API_KEY is missing; skipping emergency email dispatch."
+      "[notifications] GMAIL_USER or GMAIL_APP_PASSWORD is missing; skipping emergency email dispatch."
     );
   }
+
+  const emailFrom = `PulseLine Alerts <${gmailUser}>`;
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
   const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY?.trim() || "";
@@ -203,7 +220,7 @@ export async function dispatchEmergencyAlerts(params: {
     const emailToken = emailTokensByDonor.get(donor.donor_id);
 
     if (emailToken) {
-      if (!resendClient || !donor.email) {
+      if (!emailTransporter || !donor.email) {
         dispatchPromises.push(
           Promise.resolve({
             donorId: donor.donor_id,
@@ -216,9 +233,9 @@ export async function dispatchEmergencyAlerts(params: {
       } else {
         const ctaUrl = `${appUrl}/requests/${request.id}?token=${emailToken}`;
         dispatchPromises.push(
-          resendClient.emails
-            .send({
-              from: resendFrom,
+          emailTransporter
+            .sendMail({
+              from: emailFrom,
               to: donor.email,
               subject: `[${request.urgency}] ${request.patient_blood_group} Blood Needed at ${request.hospital_name}`,
               html: buildUrgentEmailHtml({
@@ -228,31 +245,16 @@ export async function dispatchEmergencyAlerts(params: {
                 ctaUrl,
               }),
             })
-            .then(({ error }) => {
-              if (error) {
-                console.warn(
-                  `[notifications] Resend email failed for donor ${donor.donor_id}:`,
-                  error.message
-                );
-                return {
-                  donorId: donor.donor_id,
-                  channel: "EMAIL" as const,
-                  token: emailToken,
-                  distanceKm,
-                  deliveryStatus: "FAILED" as const,
-                };
-              }
-              return {
-                donorId: donor.donor_id,
-                channel: "EMAIL" as const,
-                token: emailToken,
-                distanceKm,
-                deliveryStatus: "SENT" as const,
-              };
-            })
+            .then(() => ({
+              donorId: donor.donor_id,
+              channel: "EMAIL" as const,
+              token: emailToken,
+              distanceKm,
+              deliveryStatus: "SENT" as const,
+            }))
             .catch((err) => {
               console.warn(
-                `[notifications] Resend exception for donor ${donor.donor_id}:`,
+                `[notifications] Gmail SMTP failed for donor ${donor.donor_id}:`,
                 err instanceof Error ? err.message : err
               );
               return {
@@ -342,7 +344,13 @@ export async function dispatchEmergencyAlerts(params: {
     }
   }
 
-  const settled = await Promise.allSettled(dispatchPromises);
+  let settled: PromiseSettledResult<ChannelDispatchOutcome>[];
+  try {
+    settled = await Promise.allSettled(dispatchPromises);
+  } finally {
+    emailTransporter?.close();
+  }
+
   const outcomes: ChannelDispatchOutcome[] = [];
   const expiredPushDonorIds: string[] = [];
   let pushSentCount = 0;
